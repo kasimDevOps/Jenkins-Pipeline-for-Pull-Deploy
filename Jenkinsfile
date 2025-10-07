@@ -2,57 +2,57 @@ pipeline {
     agent any
 
     environment {
-        DOCKER_IMAGE = "your-dockerhub-username/python-flask-app"
-        DOCKERHUB_CREDENTIALS = credentials('dockerhub-creds') // Jenkins credentials ID
+        DOCKER_IMAGE = "kasimrock64/python-flask-app"  // Docker Hub repo
+        DOCKER_TAG = "latest"                          // Image tag
+        DEPLOY_PORT = "5000"                           // Port to expose
+        DOCKERHUB_CREDENTIALS = credentials('dockerhub-creds') // Jenkins Docker Hub credentials
     }
 
     stages {
-        stage('Checkout Code') {
+        stage('Login to Docker Hub') {
             steps {
-                echo "Cloning code from GitHub..."
-                git branch: 'main', url: 'https://github.com/your-repo/python-docker-app.git'
+                echo "🔑 Logging into Docker Hub..."
+                sh "echo ${DOCKERHUB_CREDENTIALS_PSW} | docker login -u ${DOCKERHUB_CREDENTIALS_USR} --password-stdin"
             }
         }
 
-        stage('Build Docker Image') {
+        stage('Pull Docker Image') {
             steps {
-                echo "Building Docker image..."
-                sh 'docker build -t ${DOCKER_IMAGE}:${BUILD_NUMBER} .'
+                echo "📥 Pulling Docker image from Docker Hub..."
+                sh "docker pull ${DOCKER_IMAGE}:${DOCKER_TAG}"
             }
         }
 
-        stage('Login to DockerHub') {
+        stage('Stop Existing Container') {
             steps {
-                echo "Logging into DockerHub..."
-                sh 'echo ${DOCKERHUB_CREDENTIALS_PSW} | docker login -u ${DOCKERHUB_CREDENTIALS_USR} --password-stdin'
+                echo "🛑 Stopping any existing container..."
+                sh """
+                    if [ \$(docker ps -q -f name=python-flask-app) ]; then
+                        docker stop python-flask-app
+                        docker rm python-flask-app
+                    else
+                        echo 'No existing container running.'
+                    fi
+                """
             }
         }
 
-        stage('Tag and Push Image') {
+        stage('Run Docker Container') {
             steps {
-                echo "Tagging and pushing Docker image..."
-                sh '''
-                    docker tag ${DOCKER_IMAGE}:${BUILD_NUMBER} ${DOCKER_IMAGE}:latest
-                    docker push ${DOCKER_IMAGE}:${BUILD_NUMBER}
-                    docker push ${DOCKER_IMAGE}:latest
-                '''
-            }
-        }
-
-        stage('Cleanup') {
-            steps {
-                echo "Cleaning up local images..."
-                sh 'docker rmi ${DOCKER_IMAGE}:${BUILD_NUMBER} ${DOCKER_IMAGE}:latest || true'
+                echo "🚀 Running Docker container..."
+                sh """
+                    docker run -d --name python-flask-app -p ${DEPLOY_PORT}:5000 ${DOCKER_IMAGE}:${DOCKER_TAG}
+                """
             }
         }
     }
 
     post {
         success {
-            echo "✅ Image pushed successfully to DockerHub!"
+            echo "✅ Application deployed successfully at port ${DEPLOY_PORT}!"
         }
         failure {
-            echo "❌ Build failed. Check Jenkins logs."
+            echo "❌ Deployment failed. Check Jenkins logs."
         }
     }
 }
